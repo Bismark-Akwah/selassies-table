@@ -1,35 +1,86 @@
 package com.selassies.table.web;
 
+import com.selassies.table.dto.ApiError;
+import com.selassies.table.dto.ErrorCode;
 import com.selassies.table.exception.NotFoundException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.exc.MismatchedInputException;
 
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalTime;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+// Turns exceptions into the one ApiError shape. Framework errors not listed here (405, 415, ...)
+// keep Spring's default handling on purpose: a catch-all would turn them into 500s.
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
-    public record ApiError(Instant timestamp, int status, String error, String message, Map<String, String> fields) {}
+    private static final String INVALID_REQUEST = "Invalid request";
 
     @ExceptionHandler(NotFoundException.class)
     public ResponseEntity<ApiError> notFound(NotFoundException ex) {
-        return build(HttpStatus.NOT_FOUND, ex.getMessage(), Map.of());
+        return build(HttpStatus.NOT_FOUND, ErrorCode.NOT_FOUND, ex.getMessage(), Map.of());
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<ApiError> invalid(MethodArgumentNotValidException ex) {
         Map<String, String> fields = new LinkedHashMap<>();
         ex.getBindingResult().getFieldErrors().forEach(f -> fields.put(f.getField(), f.getDefaultMessage()));
-        return build(HttpStatus.BAD_REQUEST, "Invalid request", fields);
+        return build(HttpStatus.BAD_REQUEST, ErrorCode.VALIDATION_FAILED, INVALID_REQUEST, fields);
     }
 
-    private ResponseEntity<ApiError> build(HttpStatus status, String message, Map<String, String> fields) {
+    // The body could not become the request DTO. Bean Validation never ran, so we report it ourselves:
+    // a value of the wrong type is a field error; anything else (no body, broken JSON) is not.
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<ApiError> unreadable(HttpMessageNotReadableException ex) {
+        if (ex.getCause() instanceof MismatchedInputException mismatch && !mismatch.getPath().isEmpty()) {
+            return build(HttpStatus.BAD_REQUEST, ErrorCode.VALIDATION_FAILED, INVALID_REQUEST,
+                    Map.of(fieldPath(mismatch), expected(mismatch.getTargetType())));
+        }
+        return build(HttpStatus.BAD_REQUEST, ErrorCode.MALFORMED_REQUEST,
+                "Request body is missing or is not a valid JSON object", Map.of());
+    }
+
+    // A path variable or query parameter could not be converted, e.g. /api/reservations/abc.
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<ApiError> typeMismatch(MethodArgumentTypeMismatchException ex) {
+        return build(HttpStatus.BAD_REQUEST, ErrorCode.VALIDATION_FAILED, INVALID_REQUEST,
+                Map.of(ex.getName(), expected(ex.getRequiredType())));
+    }
+
+    private static String fieldPath(JacksonException ex) {
+        StringBuilder path = new StringBuilder();
+        for (JacksonException.Reference ref : ex.getPath()) {
+            if (ref.getPropertyName() != null) {
+                path.append(path.isEmpty() ? "" : ".").append(ref.getPropertyName());
+            } else {
+                path.append('[').append(ref.getIndex()).append(']');
+            }
+        }
+        return path.toString();
+    }
+
+    // Describes the expected format without echoing internal type names back to the client.
+    private static String expected(Class<?> type) {
+        if (type == LocalDate.class) return "must be a date in yyyy-MM-dd format";
+        if (type == LocalTime.class) return "must be a time in HH:mm format";
+        if (type == int.class || type == Integer.class || type == long.class || type == Long.class) {
+            return "must be a whole number";
+        }
+        return "has an invalid value";
+    }
+
+    private ResponseEntity<ApiError> build(HttpStatus status, ErrorCode code, String message, Map<String, String> fields) {
         return ResponseEntity.status(status)
-                .body(new ApiError(Instant.now(), status.value(), status.getReasonPhrase(), message, fields));
+                .body(new ApiError(Instant.now(), status.value(), status.getReasonPhrase(), code, message, fields));
     }
 }
