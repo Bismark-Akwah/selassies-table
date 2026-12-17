@@ -38,4 +38,5 @@ public class Reservation {
     public String getGuestName() { return guestName; }
     public String getPhone() { return phone; }
     public ReservationStatus getStatus() { return status; }
+    public TableSlot getSlot() { return new TableSlot(tableId, date, time); }
 }

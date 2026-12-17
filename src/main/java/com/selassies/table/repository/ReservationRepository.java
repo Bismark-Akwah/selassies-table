@@ -2,6 +2,7 @@ package com.selassies.table.repository;
 
 import com.selassies.table.model.Reservation;
 import com.selassies.table.model.ReservationStatus;
+import com.selassies.table.model.TableSlot;
 import org.springframework.stereotype.Repository;
 
 import java.time.LocalDate;
@@ -37,6 +38,11 @@ public class ReservationRepository {
     }
 
     public Optional<Reservation> findById(Long id) { return Optional.ofNullable(store.get(id)); }
+
+    /** Every reservation for the slot, whatever its status. */
+    public List<Reservation> findBySlot(TableSlot slot) {
+        return store.values().stream().filter(r -> r.getSlot().equals(slot)).toList();
+    }
 
     public Reservation save(Reservation r) {
         Long id = r.getId() != null ? r.getId() : sequence.incrementAndGet();

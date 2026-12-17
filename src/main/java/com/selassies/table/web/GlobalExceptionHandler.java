@@ -3,6 +3,7 @@ package com.selassies.table.web;
 import com.selassies.table.dto.ApiError;
 import com.selassies.table.dto.ErrorCode;
 import com.selassies.table.exception.NotFoundException;
+import com.selassies.table.exception.SlotUnavailableException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -29,6 +30,12 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(NotFoundException.class)
     public ResponseEntity<ApiError> notFound(NotFoundException ex) {
         return build(HttpStatus.NOT_FOUND, ErrorCode.NOT_FOUND, ex.getMessage(), Map.of());
+    }
+
+    // 409: the request is valid, but it conflicts with the current state of the table's bookings.
+    @ExceptionHandler(SlotUnavailableException.class)
+    public ResponseEntity<ApiError> slotUnavailable(SlotUnavailableException ex) {
+        return build(HttpStatus.CONFLICT, ErrorCode.SLOT_UNAVAILABLE, ex.getMessage(), Map.of());
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
