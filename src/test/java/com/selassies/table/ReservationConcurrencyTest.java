@@ -27,9 +27,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-// Many requests for the same slot arriving at the same moment must still produce exactly one reservation.
-// A latch releases all threads together to maximise overlap. Passing raises confidence but cannot prove
-// a race is impossible, so each scenario is repeated, each time on a fresh slot.
+// Passing makes a race unlikely, not impossible, so each scenario repeats on a fresh slot.
 @SpringBootTest
 class ReservationConcurrencyTest {
 
@@ -56,7 +54,6 @@ class ReservationConcurrencyTest {
         LocalDate date = freshDate(2028, repetition);
         ReservationRequest request = new ReservationRequest(3L, date, TIME, 2, "Guest", "0200000000");
 
-        // One thread moves existing reservation 2 into the slot while the others try to book it.
         Outcome outcome = runTogether(i -> i == 0
                 ? () -> service.update(2L, request)
                 : () -> service.create(request));
@@ -82,8 +79,8 @@ class ReservationConcurrencyTest {
             return result;
         });
 
-        assertThat(outcome.succeeded()).isEqualTo(THREADS);   // every caller gets a 201...
-        assertThat(ids).hasSize(1);                           // ...for the same reservation
+        assertThat(outcome.succeeded()).isEqualTo(THREADS);
+        assertThat(ids).hasSize(1);
         assertThat(replays).hasValue(THREADS - 1);
         assertThat(service.list(date)).hasSize(1);
     }

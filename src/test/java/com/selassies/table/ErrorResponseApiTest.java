@@ -10,8 +10,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-// Every error the API produces uses one shape (ApiError) with a stable machine-readable code.
-// None of these requests change any data, so the context does not need resetting between tests.
+// These requests change no data, so the context isn't reset between tests.
 @SpringBootTest
 @AutoConfigureMockMvc
 class ErrorResponseApiTest {

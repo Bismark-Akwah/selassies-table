@@ -8,8 +8,6 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
 
-// Freezes "now" at 2026-12-20 12:00 restaurant time, so tests about past and future bookings
-// give the same result whatever day they run on.
 @TestConfiguration
 public class FixedClockConfig {
 

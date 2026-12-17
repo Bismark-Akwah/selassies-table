@@ -17,7 +17,6 @@ import static org.hamcrest.Matchers.contains;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-// GET /api/availability: which tables can take this party at this slot, smallest suitable table first.
 // "Now" is fixed at 2026-12-20 12:00. Tables: 1 seats 2, 2 and 3 seat 4, 4 seats 6.
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -108,7 +107,7 @@ class AvailabilityApiTest {
         availability(DATE, TIME, "2").andExpect(jsonPath("$[*].id", contains(offered.toArray())));
 
         for (int tableId : offered) {
-            reserve(tableId, TIME);                                   // each one returns 201
+            reserve(tableId, TIME);
         }
         availability(DATE, TIME, "2").andExpect(jsonPath("$.length()").value(0));
     }

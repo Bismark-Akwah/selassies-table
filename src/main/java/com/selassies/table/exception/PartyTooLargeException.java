@@ -1,6 +1,5 @@
 package com.selassies.table.exception;
 
-/** Thrown when a party has more people than the chosen table seats. Mapped to 422. */
 public class PartyTooLargeException extends RuntimeException {
 
     private final int seats;

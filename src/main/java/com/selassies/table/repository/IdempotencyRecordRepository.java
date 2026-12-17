@@ -8,8 +8,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
-// Idempotency records by key. Records are kept for the life of the process (no expiry yet).
-// The service reads and writes them while holding its write lock, together with the reservation.
+// Records are kept for the life of the process (no expiry yet).
 @Repository
 public class IdempotencyRecordRepository {
 

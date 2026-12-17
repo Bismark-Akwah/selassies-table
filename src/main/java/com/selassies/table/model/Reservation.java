@@ -25,7 +25,6 @@ public class Reservation {
         this.status = status;
     }
 
-    /** A copy of this reservation with status {@code CANCELLED}; this object is left unchanged. */
     public Reservation cancelled() {
         return new Reservation(id, tableId, date, time, partySize, guestName, phone, ReservationStatus.CANCELLED);
     }

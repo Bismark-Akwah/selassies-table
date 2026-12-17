@@ -16,7 +16,6 @@ import static org.hamcrest.Matchers.endsWith;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-// POST /api/tables/{tableId}/reservations, following docs/API-DESIGN.md.
 // "Now" is fixed at 2026-12-20 12:00 (FixedClockConfig). Tables: 1 seats 2, 2 and 3 seat 4, 4 seats 6.
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -48,8 +47,6 @@ class ReserveTableApiTest {
 
     private static String newKey() { return UUID.randomUUID().toString(); }
 
-    // --- happy path -------------------------------------------------------------------------------
-
     @Test
     void reservesATable() throws Exception {
         reserve(3, newKey(), BODY)
@@ -61,7 +58,6 @@ class ReserveTableApiTest {
                 .andExpect(jsonPath("$.partySize").value(3))
                 .andExpect(jsonPath("$.guestName").value("Yaa Boateng"));
 
-        // The created reservation is an ordinary reservation for the existing endpoints and history.
         mockMvc.perform(get("/api/reservations/3")).andExpect(status().isOk());
         mockMvc.perform(get("/api/reservations/3/history")).andExpect(jsonPath("$[0].type").value("CREATED"));
     }
@@ -75,8 +71,6 @@ class ReserveTableApiTest {
     void laterTodayIsAccepted() throws Exception {
         reserve(3, newKey(), body("2026-12-20", "12:30", 2)).andExpect(status().isCreated());
     }
-
-    // --- sending the same request twice -----------------------------------------------------------
 
     @Test
     void aRetryWithTheSameKeyReplaysTheOriginalResultAndCreatesNothing() throws Exception {
@@ -132,11 +126,11 @@ class ReserveTableApiTest {
     void aFailedAttemptIsNotRememberedSoTheSameKeyCanSucceedLater() throws Exception {
         String key = newKey();
         reserve(3, newKey(), BODY).andExpect(status().isCreated());       // someone else holds the slot (id 3)
-        reserve(3, key, BODY).andExpect(status().isConflict());           // our attempt fails
+        reserve(3, key, BODY).andExpect(status().isConflict());
 
         mockMvc.perform(delete("/api/reservations/3")).andExpect(status().isNoContent());
 
-        reserve(3, key, BODY)                                             // same key, slot now free
+        reserve(3, key, BODY)
                 .andExpect(status().isCreated())
                 .andExpect(header().doesNotExist("Idempotent-Replayed"))
                 .andExpect(jsonPath("$.id").value(4));
@@ -156,8 +150,6 @@ class ReserveTableApiTest {
         mockMvc.perform(get("/api/reservations/3")).andExpect(status().isNotFound());
         mockMvc.perform(get("/api/reservations")).andExpect(jsonPath("$.length()").value(2));
     }
-
-    // --- error paths ------------------------------------------------------------------------------
 
     @Test
     void anUnknownTableIsNotFound() throws Exception {

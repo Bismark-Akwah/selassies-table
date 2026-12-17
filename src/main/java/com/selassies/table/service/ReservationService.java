@@ -45,11 +45,8 @@ public class ReservationService {
     private final IdempotencyRecordRepository idempotencyRecords;
     private final Clock clock;
 
-    // Every write (create, update, cancel) runs while holding this lock, so "is the slot free?" and
-    // "save it" happen as one step that no other write can slip between. Reads don't take it: the
-    // maps are thread-safe and each Reservation is immutable, so a read sees a consistent object.
-    // The service is a singleton, so this one lock is shared by every request in this JVM.
-    // It does NOT coordinate several running instances; that would need a database constraint.
+    // Every write holds this lock, so checking a slot and saving happen as one step. Reads don't need it
+    // (thread-safe maps, immutable reservations). JVM-local: it does not coordinate several instances.
     private final ReentrantLock writeLock = new ReentrantLock();
 
     public ReservationService(ReservationRepository reservations, DiningTableRepository tables,
@@ -62,8 +59,7 @@ public class ReservationService {
         this.clock = clock;
     }
 
-    // The existing endpoints show only confirmed reservations. Cancelled ones are kept for history,
-    // but to these endpoints they look exactly as they did when DELETE erased them.
+    // Cancelled reservations are kept, but hidden from the existing endpoints so they behave as before.
     public List<ReservationResponse> list(LocalDate date) {
         List<Reservation> found = date == null ? reservations.findAll() : reservations.findByDate(date);
         return found.stream().filter(ReservationService::isConfirmed).map(ReservationService::toResponse).toList();
@@ -92,13 +88,11 @@ public class ReservationService {
         });
     }
 
-    // POST /api/tables/{tableId}/reservations. The order of the checks is the contract in docs/API-DESIGN.md.
-    // Everything runs under the write lock, so two calls with the same key can't both miss the record
-    // and both book: the second waits, finds the first one's record and replays it.
+    // Check order is the contract in docs/API-DESIGN.md. The key check is under the lock too, so
+    // simultaneous calls with one key create once and replay.
     public ReservationOutcome reserve(Long tableId, UUID idempotencyKey, ReserveTableRequest request) {
         return withWriteLock(() -> {
-            // 1. Key seen before? Replay or refuse. This comes first so a retry of a booking that
-            //    succeeded is never told "slot taken" by its own reservation.
+            // Key first, so a retry of a successful booking is never refused by its own reservation.
             Optional<IdempotencyRecord> previous = idempotencyRecords.findByKey(idempotencyKey);
             if (previous.isPresent()) {
                 if (!previous.get().matches(tableId, request)) {
@@ -107,7 +101,7 @@ public class ReservationService {
                 return new ReservationOutcome(previous.get().response(), true);
             }
 
-            // 2. A new request: every check runs before anything is written, so a failure leaves no trace.
+            // Every check runs before the first write, so a failed request leaves no trace.
             DiningTable table = tables.findById(tableId)
                     .orElseThrow(() -> new NotFoundException("Table " + tableId + " not found"));
             if (request.partySize() > table.getSeats()) {
@@ -116,7 +110,6 @@ public class ReservationService {
             requireNotInPast(request.date(), request.time());
             requireSlotFree(new TableSlot(tableId, request.date(), request.time()), null);
 
-            // 3. Write the reservation, its history event and the key record together, still under the lock.
             Reservation saved = saveNewConfirmed(tableId, request.date(), request.time(), request.partySize(),
                     request.guestName(), request.phone());
             ReservationResponse response = toResponse(saved);
@@ -125,9 +118,7 @@ public class ReservationService {
         });
     }
 
-    // GET /api/availability: tables that seat the party and are free at the slot, smallest suitable table
-    // first so a couple isn't offered the six-seater. It is advisory: it reads without the write lock, so a
-    // table can be taken a moment after it is listed. The reserve endpoint stays the authority (it re-checks).
+    // Smallest suitable table first. Advisory: reads without the lock; reserve re-checks under it.
     public List<TableResponse> availableTables(LocalDate date, LocalTime time, int partySize) {
         requireNotInPast(date, time);
         return tables.findAll().stream()
@@ -138,8 +129,7 @@ public class ReservationService {
                 .toList();
     }
 
-    // The single way a reservation stops holding its slot. Kept as one method so the coming
-    // waitlist has exactly one place to react when a table frees up.
+    // The only way a slot is freed: the single place the coming waitlist will hook into.
     public void cancel(Long id) {
         withWriteLock(() -> {
             Reservation before = findConfirmed(id);
@@ -149,7 +139,7 @@ public class ReservationService {
         });
     }
 
-    // Unlike get(), this finds cancelled reservations too: reconstructing them is the point.
+    // Includes cancelled reservations, unlike get().
     public List<ReservationHistoryEntry> history(Long id) {
         reservations.findById(id).orElseThrow(() -> notFound(id));
         return history.findByReservationId(id).stream().map(ReservationService::toHistoryEntry).toList();
@@ -163,7 +153,7 @@ public class ReservationService {
         history.append(new ReservationEvent(null, after.getId(), type, clock.instant(), before, after));
     }
 
-    // Shared by both ways of booking (the existing POST and the reserve endpoint). Call under the write lock.
+    // Caller must hold the write lock.
     private Reservation saveNewConfirmed(Long tableId, LocalDate date, LocalTime time, int partySize,
                                          String guestName, String phone) {
         Reservation saved = reservations.save(new Reservation(null, tableId, date, time, partySize,
@@ -172,7 +162,6 @@ public class ReservationService {
         return saved;
     }
 
-    // "Now" is the restaurant's local time from the injected Clock. A booking must start after it.
     private void requireNotInPast(LocalDate date, LocalTime time) {
         LocalDateTime now = LocalDateTime.now(clock);
         if (date.isBefore(now.toLocalDate())) {
@@ -183,8 +172,7 @@ public class ReservationService {
         }
     }
 
-    // Runs the action while holding the write lock. The finally block releases the lock even when
-    // the action throws (404, 409), otherwise one failed request would block every later write.
+    // finally: a request that fails with 404 or 409 must not keep the lock.
     private <T> T withWriteLock(Supplier<T> action) {
         writeLock.lock();
         try {
@@ -194,9 +182,8 @@ public class ReservationService {
         }
     }
 
-    // The one definition of "free", used both to enforce bookings and to answer availability, so the two
-    // can never disagree. A slot is taken if another confirmed reservation holds it. A reservation never
-    // conflicts with itself, so an update that keeps its own slot passes (excludingId is null otherwise).
+    // The one definition of "free", shared by bookings and availability. A reservation never conflicts
+    // with itself (excludingId), so an update that keeps its slot passes.
     private boolean isSlotFree(TableSlot slot, Long excludingId) {
         return reservations.findBySlot(slot).stream()
                 .noneMatch(r -> isConfirmed(r) && !r.getId().equals(excludingId));

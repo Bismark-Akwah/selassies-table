@@ -39,14 +39,12 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.NOT_FOUND, ErrorCode.NOT_FOUND, ex.getMessage(), Map.of());
     }
 
-    // 409: the request is valid, but it conflicts with the current state of the table's bookings.
     @ExceptionHandler(SlotUnavailableException.class)
     public ResponseEntity<ApiError> slotUnavailable(SlotUnavailableException ex) {
         return build(HttpStatus.CONFLICT, ErrorCode.SLOT_UNAVAILABLE, ex.getMessage(), Map.of());
     }
 
-    // 422: the request is well-formed, but it can't be honoured as asked. Kept separate from 409 so that
-    // 409 always means exactly one thing: the slot is taken.
+    // 422 rather than 409, so that 409 only ever means "slot taken".
     @ExceptionHandler(IdempotencyKeyReusedException.class)
     public ResponseEntity<ApiError> idempotencyKeyReused(IdempotencyKeyReusedException ex) {
         return build(HttpStatus.UNPROCESSABLE_CONTENT, ErrorCode.IDEMPOTENCY_KEY_REUSED, ex.getMessage(), Map.of());
@@ -65,7 +63,6 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.BAD_REQUEST, ErrorCode.VALIDATION_FAILED, INVALID_REQUEST, fields);
     }
 
-    // A rule the service checks itself, e.g. a booking time that has already passed.
     @ExceptionHandler(InvalidFieldException.class)
     public ResponseEntity<ApiError> invalidField(InvalidFieldException ex) {
         return build(HttpStatus.BAD_REQUEST, ErrorCode.VALIDATION_FAILED, INVALID_REQUEST,
@@ -84,7 +81,6 @@ public class GlobalExceptionHandler {
                 Map.of(ex.getParameterName(), "is required"));
     }
 
-    // Bean Validation on individual parameters (e.g. @Min on a query parameter), as opposed to a body object.
     @ExceptionHandler(HandlerMethodValidationException.class)
     public ResponseEntity<ApiError> invalidParameters(HandlerMethodValidationException ex) {
         Map<String, String> fields = new LinkedHashMap<>();
@@ -105,7 +101,6 @@ public class GlobalExceptionHandler {
                 "Request body is missing or is not a valid JSON object", Map.of());
     }
 
-    // A path variable or query parameter could not be converted, e.g. /api/reservations/abc.
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
     public ResponseEntity<ApiError> typeMismatch(MethodArgumentTypeMismatchException ex) {
         return build(HttpStatus.BAD_REQUEST, ErrorCode.VALIDATION_FAILED, INVALID_REQUEST,
@@ -124,7 +119,6 @@ public class GlobalExceptionHandler {
         return path.toString();
     }
 
-    // Describes the expected format without echoing internal type names back to the client.
     private static String expected(Class<?> type) {
         if (type == LocalDate.class) return "must be a date in yyyy-MM-dd format";
         if (type == LocalTime.class) return "must be a time in HH:mm format";

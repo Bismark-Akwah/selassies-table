@@ -8,8 +8,7 @@ import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicLong;
 
-// Append-only log of reservation changes. It can only add and read events; nothing here can
-// edit or remove one, so the record of what happened cannot be rewritten.
+// Append-only: there is deliberately no way to edit or remove an event.
 @Repository
 public class ReservationHistoryRepository {
 
@@ -23,8 +22,7 @@ public class ReservationHistoryRepository {
         return stored;
     }
 
-    /** Events for one reservation, oldest first. Sorted by sequence, not list position, so ordering
-     *  stays right even if two appends race between taking a number and adding to the list. */
+    // Sorted by sequence, not list position: two appends can race between numbering and adding.
     public List<ReservationEvent> findByReservationId(Long reservationId) {
         return events.stream()
                 .filter(e -> e.reservationId().equals(reservationId))

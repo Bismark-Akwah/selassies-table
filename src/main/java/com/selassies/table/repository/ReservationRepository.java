@@ -14,8 +14,7 @@ import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 
-// Holds every reservation ever made, cancelled ones included. There is deliberately no delete method:
-// cancelling is a status change, so a disputed booking can always be looked up.
+// No delete method on purpose: cancelling is a status change, so history is never lost.
 @Repository
 public class ReservationRepository {
 
@@ -39,7 +38,6 @@ public class ReservationRepository {
 
     public Optional<Reservation> findById(Long id) { return Optional.ofNullable(store.get(id)); }
 
-    /** Every reservation for the slot, whatever its status. */
     public List<Reservation> findBySlot(TableSlot slot) {
         return store.values().stream().filter(r -> r.getSlot().equals(slot)).toList();
     }

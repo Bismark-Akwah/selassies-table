@@ -11,7 +11,6 @@ import org.springframework.test.web.servlet.MockMvc;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-// At most one confirmed reservation per slot (table + date + exact start time), on every write path.
 // Seed data: reservation 1 holds table 2 on 2026-12-12 at 19:00; reservation 2 holds table 1 at 20:00.
 @SpringBootTest
 @AutoConfigureMockMvc
