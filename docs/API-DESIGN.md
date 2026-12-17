@@ -1,6 +1,6 @@
 # API Design Note: Reserve a Table
 
-Status: **draft for design check-in**. No feature code has been written yet.
+Status: **implemented** on branch `feature/reserve-a-table`. Written before the code and confirmed at the design check-in; the implementation follows it. The reasons behind it are in [DESIGN-RATIONALE.md](DESIGN-RATIONALE.md).
 
 ## Resource model
 
