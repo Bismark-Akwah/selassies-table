@@ -1,5 +1,6 @@
 package com.selassies.table.controller;
 
+import com.selassies.table.dto.ReservationHistoryEntry;
 import com.selassies.table.dto.ReservationRequest;
 import com.selassies.table.dto.ReservationResponse;
 import com.selassies.table.service.ReservationService;
@@ -43,9 +44,13 @@ public class ReservationController {
         return service.update(id, request);
     }
 
+    // Still DELETE and still 204 for the booking app, but the reservation is cancelled, not erased.
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> delete(@PathVariable Long id) {
-        service.delete(id);
+        service.cancel(id);
         return ResponseEntity.noContent().build();
     }
+
+    @GetMapping("/{id}/history")
+    public List<ReservationHistoryEntry> history(@PathVariable Long id) { return service.history(id); }
 }
