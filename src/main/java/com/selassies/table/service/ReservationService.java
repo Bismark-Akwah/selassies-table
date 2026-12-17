@@ -3,6 +3,7 @@ package com.selassies.table.service;
 import com.selassies.table.dto.ReservationHistoryEntry;
 import com.selassies.table.dto.ReservationOutcome;
 import com.selassies.table.dto.ReserveTableRequest;
+import com.selassies.table.dto.TableResponse;
 import com.selassies.table.dto.ReservationRequest;
 import com.selassies.table.dto.ReservationResponse;
 import com.selassies.table.dto.ReservationSnapshot;
@@ -28,6 +29,7 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -123,6 +125,19 @@ public class ReservationService {
         });
     }
 
+    // GET /api/availability: tables that seat the party and are free at the slot, smallest suitable table
+    // first so a couple isn't offered the six-seater. It is advisory: it reads without the write lock, so a
+    // table can be taken a moment after it is listed. The reserve endpoint stays the authority (it re-checks).
+    public List<TableResponse> availableTables(LocalDate date, LocalTime time, int partySize) {
+        requireNotInPast(date, time);
+        return tables.findAll().stream()
+                .filter(t -> t.getSeats() >= partySize)
+                .filter(t -> isSlotFree(new TableSlot(t.getId(), date, time), null))
+                .sorted(Comparator.comparingInt(DiningTable::getSeats).thenComparing(DiningTable::getId))
+                .map(TableService::toResponse)
+                .toList();
+    }
+
     // The single way a reservation stops holding its slot. Kept as one method so the coming
     // waitlist has exactly one place to react when a table frees up.
     public void cancel(Long id) {
@@ -179,12 +194,16 @@ public class ReservationService {
         }
     }
 
-    // A slot is taken if another confirmed reservation holds it. A reservation never conflicts with
-    // itself, so an update that keeps its own slot passes (excludingId is null when creating).
+    // The one definition of "free", used both to enforce bookings and to answer availability, so the two
+    // can never disagree. A slot is taken if another confirmed reservation holds it. A reservation never
+    // conflicts with itself, so an update that keeps its own slot passes (excludingId is null otherwise).
+    private boolean isSlotFree(TableSlot slot, Long excludingId) {
+        return reservations.findBySlot(slot).stream()
+                .noneMatch(r -> isConfirmed(r) && !r.getId().equals(excludingId));
+    }
+
     private void requireSlotFree(TableSlot slot, Long excludingId) {
-        boolean taken = reservations.findBySlot(slot).stream()
-                .anyMatch(r -> isConfirmed(r) && !r.getId().equals(excludingId));
-        if (taken) {
+        if (!isSlotFree(slot, excludingId)) {
             throw new SlotUnavailableException(slot);
         }
     }
