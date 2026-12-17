@@ -2,12 +2,16 @@ package com.selassies.table.web;
 
 import com.selassies.table.dto.ApiError;
 import com.selassies.table.dto.ErrorCode;
+import com.selassies.table.exception.IdempotencyKeyReusedException;
+import com.selassies.table.exception.InvalidFieldException;
 import com.selassies.table.exception.NotFoundException;
+import com.selassies.table.exception.PartyTooLargeException;
 import com.selassies.table.exception.SlotUnavailableException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
@@ -19,6 +23,7 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.UUID;
 
 // Turns exceptions into the one ApiError shape. Framework errors not listed here (405, 415, ...)
 // keep Spring's default handling on purpose: a catch-all would turn them into 500s.
@@ -38,11 +43,37 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.CONFLICT, ErrorCode.SLOT_UNAVAILABLE, ex.getMessage(), Map.of());
     }
 
+    // 422: the request is well-formed, but it can't be honoured as asked. Kept separate from 409 so that
+    // 409 always means exactly one thing: the slot is taken.
+    @ExceptionHandler(IdempotencyKeyReusedException.class)
+    public ResponseEntity<ApiError> idempotencyKeyReused(IdempotencyKeyReusedException ex) {
+        return build(HttpStatus.UNPROCESSABLE_CONTENT, ErrorCode.IDEMPOTENCY_KEY_REUSED, ex.getMessage(), Map.of());
+    }
+
+    @ExceptionHandler(PartyTooLargeException.class)
+    public ResponseEntity<ApiError> partyTooLarge(PartyTooLargeException ex) {
+        return build(HttpStatus.UNPROCESSABLE_CONTENT, ErrorCode.PARTY_TOO_LARGE, ex.getMessage(),
+                Map.of("partySize", "must not exceed the table's " + ex.getSeats() + " seats"));
+    }
+
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<ApiError> invalid(MethodArgumentNotValidException ex) {
         Map<String, String> fields = new LinkedHashMap<>();
         ex.getBindingResult().getFieldErrors().forEach(f -> fields.put(f.getField(), f.getDefaultMessage()));
         return build(HttpStatus.BAD_REQUEST, ErrorCode.VALIDATION_FAILED, INVALID_REQUEST, fields);
+    }
+
+    // A rule the service checks itself, e.g. a booking time that has already passed.
+    @ExceptionHandler(InvalidFieldException.class)
+    public ResponseEntity<ApiError> invalidField(InvalidFieldException ex) {
+        return build(HttpStatus.BAD_REQUEST, ErrorCode.VALIDATION_FAILED, INVALID_REQUEST,
+                Map.of(ex.getField(), ex.getMessage()));
+    }
+
+    @ExceptionHandler(MissingRequestHeaderException.class)
+    public ResponseEntity<ApiError> missingHeader(MissingRequestHeaderException ex) {
+        return build(HttpStatus.BAD_REQUEST, ErrorCode.VALIDATION_FAILED, INVALID_REQUEST,
+                Map.of(ex.getHeaderName(), "is required"));
     }
 
     // The body could not become the request DTO. Bean Validation never ran, so we report it ourselves:
@@ -80,6 +111,7 @@ public class GlobalExceptionHandler {
     private static String expected(Class<?> type) {
         if (type == LocalDate.class) return "must be a date in yyyy-MM-dd format";
         if (type == LocalTime.class) return "must be a time in HH:mm format";
+        if (type == UUID.class) return "must be a UUID";
         if (type == int.class || type == Integer.class || type == long.class || type == Long.class) {
             return "must be a whole number";
         }

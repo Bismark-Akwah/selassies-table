@@ -1,24 +1,36 @@
 package com.selassies.table.service;
 
 import com.selassies.table.dto.ReservationHistoryEntry;
+import com.selassies.table.dto.ReservationOutcome;
+import com.selassies.table.dto.ReserveTableRequest;
 import com.selassies.table.dto.ReservationRequest;
 import com.selassies.table.dto.ReservationResponse;
 import com.selassies.table.dto.ReservationSnapshot;
+import com.selassies.table.exception.IdempotencyKeyReusedException;
+import com.selassies.table.exception.InvalidFieldException;
 import com.selassies.table.exception.NotFoundException;
+import com.selassies.table.exception.PartyTooLargeException;
 import com.selassies.table.exception.SlotUnavailableException;
+import com.selassies.table.model.DiningTable;
+import com.selassies.table.model.IdempotencyRecord;
 import com.selassies.table.model.Reservation;
 import com.selassies.table.model.ReservationEvent;
 import com.selassies.table.model.ReservationEventType;
 import com.selassies.table.model.ReservationStatus;
 import com.selassies.table.model.TableSlot;
 import com.selassies.table.repository.DiningTableRepository;
+import com.selassies.table.repository.IdempotencyRecordRepository;
 import com.selassies.table.repository.ReservationHistoryRepository;
 import com.selassies.table.repository.ReservationRepository;
 import org.springframework.stereotype.Service;
 
 import java.time.Clock;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Supplier;
 
@@ -28,6 +40,7 @@ public class ReservationService {
     private final ReservationRepository reservations;
     private final DiningTableRepository tables;
     private final ReservationHistoryRepository history;
+    private final IdempotencyRecordRepository idempotencyRecords;
     private final Clock clock;
 
     // Every write (create, update, cancel) runs while holding this lock, so "is the slot free?" and
@@ -38,10 +51,12 @@ public class ReservationService {
     private final ReentrantLock writeLock = new ReentrantLock();
 
     public ReservationService(ReservationRepository reservations, DiningTableRepository tables,
-                              ReservationHistoryRepository history, Clock clock) {
+                              ReservationHistoryRepository history, IdempotencyRecordRepository idempotencyRecords,
+                              Clock clock) {
         this.reservations = reservations;
         this.tables = tables;
         this.history = history;
+        this.idempotencyRecords = idempotencyRecords;
         this.clock = clock;
     }
 
@@ -58,10 +73,8 @@ public class ReservationService {
         return withWriteLock(() -> {
             requireTable(request.tableId());
             requireSlotFree(new TableSlot(request.tableId(), request.date(), request.time()), null);
-            Reservation saved = reservations.save(new Reservation(null, request.tableId(), request.date(),
-                    request.time(), request.partySize(), request.guestName(), request.phone(), ReservationStatus.CONFIRMED));
-            record(ReservationEventType.CREATED, null, saved);
-            return toResponse(saved);
+            return toResponse(saveNewConfirmed(request.tableId(), request.date(), request.time(),
+                    request.partySize(), request.guestName(), request.phone()));
         });
     }
 
@@ -74,6 +87,39 @@ public class ReservationService {
                     request.time(), request.partySize(), request.guestName(), request.phone(), ReservationStatus.CONFIRMED));
             record(ReservationEventType.UPDATED, before, saved);
             return toResponse(saved);
+        });
+    }
+
+    // POST /api/tables/{tableId}/reservations. The order of the checks is the contract in docs/API-DESIGN.md.
+    // Everything runs under the write lock, so two calls with the same key can't both miss the record
+    // and both book: the second waits, finds the first one's record and replays it.
+    public ReservationOutcome reserve(Long tableId, UUID idempotencyKey, ReserveTableRequest request) {
+        return withWriteLock(() -> {
+            // 1. Key seen before? Replay or refuse. This comes first so a retry of a booking that
+            //    succeeded is never told "slot taken" by its own reservation.
+            Optional<IdempotencyRecord> previous = idempotencyRecords.findByKey(idempotencyKey);
+            if (previous.isPresent()) {
+                if (!previous.get().matches(tableId, request)) {
+                    throw new IdempotencyKeyReusedException(idempotencyKey);
+                }
+                return new ReservationOutcome(previous.get().response(), true);
+            }
+
+            // 2. A new request: every check runs before anything is written, so a failure leaves no trace.
+            DiningTable table = tables.findById(tableId)
+                    .orElseThrow(() -> new NotFoundException("Table " + tableId + " not found"));
+            if (request.partySize() > table.getSeats()) {
+                throw new PartyTooLargeException(tableId, table.getSeats(), request.partySize());
+            }
+            requireNotInPast(request.date(), request.time());
+            requireSlotFree(new TableSlot(tableId, request.date(), request.time()), null);
+
+            // 3. Write the reservation, its history event and the key record together, still under the lock.
+            Reservation saved = saveNewConfirmed(tableId, request.date(), request.time(), request.partySize(),
+                    request.guestName(), request.phone());
+            ReservationResponse response = toResponse(saved);
+            idempotencyRecords.save(new IdempotencyRecord(idempotencyKey, tableId, request, response, clock.instant()));
+            return new ReservationOutcome(response, false);
         });
     }
 
@@ -100,6 +146,26 @@ public class ReservationService {
 
     private void record(ReservationEventType type, Reservation before, Reservation after) {
         history.append(new ReservationEvent(null, after.getId(), type, clock.instant(), before, after));
+    }
+
+    // Shared by both ways of booking (the existing POST and the reserve endpoint). Call under the write lock.
+    private Reservation saveNewConfirmed(Long tableId, LocalDate date, LocalTime time, int partySize,
+                                         String guestName, String phone) {
+        Reservation saved = reservations.save(new Reservation(null, tableId, date, time, partySize,
+                guestName, phone, ReservationStatus.CONFIRMED));
+        record(ReservationEventType.CREATED, null, saved);
+        return saved;
+    }
+
+    // "Now" is the restaurant's local time from the injected Clock. A booking must start after it.
+    private void requireNotInPast(LocalDate date, LocalTime time) {
+        LocalDateTime now = LocalDateTime.now(clock);
+        if (date.isBefore(now.toLocalDate())) {
+            throw new InvalidFieldException("date", "must not be in the past");
+        }
+        if (date.equals(now.toLocalDate()) && !time.isAfter(now.toLocalTime())) {
+            throw new InvalidFieldException("time", "must be later than the current time");
+        }
     }
 
     // Runs the action while holding the write lock. The finally block releases the lock even when

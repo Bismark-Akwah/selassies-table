@@ -1,6 +1,8 @@
 package com.selassies.table;
 
+import com.selassies.table.dto.ReservationOutcome;
 import com.selassies.table.dto.ReservationRequest;
+import com.selassies.table.dto.ReserveTableRequest;
 import com.selassies.table.exception.SlotUnavailableException;
 import com.selassies.table.service.ReservationService;
 import org.junit.jupiter.api.RepeatedTest;
@@ -12,7 +14,10 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.Callable;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -57,6 +62,41 @@ class ReservationConcurrencyTest {
                 : () -> service.create(request));
 
         assertThat(outcome.succeeded()).isEqualTo(1);
+        assertThat(service.list(date)).hasSize(1);
+    }
+
+    @RepeatedTest(20)
+    void simultaneousRetriesWithOneKeyCreateOneReservationAndReplayIt(RepetitionInfo repetition) throws Exception {
+        LocalDate date = freshDate(2098, repetition);
+        UUID key = UUID.randomUUID();
+        ReserveTableRequest request = new ReserveTableRequest(date, TIME, 2, "Guest", "0200000000");
+        Set<Long> ids = ConcurrentHashMap.newKeySet();
+        AtomicInteger replays = new AtomicInteger();
+
+        Outcome outcome = runTogether(i -> () -> {
+            ReservationOutcome result = service.reserve(3L, key, request);
+            ids.add(result.reservation().id());
+            if (result.replayed()) {
+                replays.incrementAndGet();
+            }
+            return result;
+        });
+
+        assertThat(outcome.succeeded()).isEqualTo(THREADS);   // every caller gets a 201...
+        assertThat(ids).hasSize(1);                           // ...for the same reservation
+        assertThat(replays).hasValue(THREADS - 1);
+        assertThat(service.list(date)).hasSize(1);
+    }
+
+    @RepeatedTest(20)
+    void simultaneousReservationsWithDifferentKeysLetOnlyOneWin(RepetitionInfo repetition) throws Exception {
+        LocalDate date = freshDate(2099, repetition);
+        ReserveTableRequest request = new ReserveTableRequest(date, TIME, 2, "Guest", "0200000000");
+
+        Outcome outcome = runTogether(i -> () -> service.reserve(3L, UUID.randomUUID(), request));
+
+        assertThat(outcome.succeeded()).isEqualTo(1);
+        assertThat(outcome.rejected()).isEqualTo(THREADS - 1);
         assertThat(service.list(date)).hasSize(1);
     }
 

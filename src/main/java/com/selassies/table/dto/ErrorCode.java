@@ -12,5 +12,9 @@ public enum ErrorCode {
     /** The requested resource, or one it refers to, does not exist. */
     NOT_FOUND,
     /** The table is already reserved at that date and time by another confirmed reservation. */
-    SLOT_UNAVAILABLE
+    SLOT_UNAVAILABLE,
+    /** The Idempotency-Key was already used for a different request. Use a new key for a new booking. */
+    IDEMPOTENCY_KEY_REUSED,
+    /** The party has more people than the chosen table seats. */
+    PARTY_TOO_LARGE
 }
