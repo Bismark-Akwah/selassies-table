@@ -6,7 +6,7 @@
 mvn test
 ```
 
-The suite has **161 tests**, all passing (run on 2026-12-18). That count includes the **13 original tests**
+The suite has **165 tests**, all passing (run on 2026-12-18). That count includes the **13 original tests**
 (`ReservationApiTest`, `TableApiTest`), which are unmodified and still pass. Their files are identical to
 the starter baseline commit.
 
@@ -22,7 +22,7 @@ only then was the code written to make them pass.
 | `SlotConflictApiTest` | 7 | The slot rule on the **legacy** endpoints: 409 on a taken slot, a retried legacy POST creates no duplicate, a different time or table is allowed, a failed move changes nothing, an update that keeps its own slot is allowed, cancelling frees the slot |
 | `ReservationHistoryApiTest` | 8 | Created, updated and cancelled events with before and after states, in order; a cancelled reservation disappears from the lists and can't be changed or cancelled again, but its history is kept; a seed reservation's history is empty; unknown id returns 404 |
 | `AvailabilityApiTest` | 12 | Fits the party, smallest first, leaves out booked tables, another time doesn't block, cancelling frees a table, empty result; **every table it offers can actually be booked**; 400 for a past slot and for missing or invalid parameters |
-| `ErrorResponseApiTest` | 11 | One `ApiError` shape with a stable `code` for 404, validation, malformed or missing JSON, impossible dates and times, text or `null` where a number belongs, bad path and query parameters; 405 and 415 are not swallowed |
+| `ErrorResponseApiTest` | 15 | One `ApiError` shape with a stable `code` for 404, validation, malformed or missing JSON, impossible dates and times, text or `null` where a number belongs, a missing `partySize` or `seats` reported alongside every other missing field, bad path and query parameters; 405 and 415 are not swallowed |
 | `OpenApiContractTest` | 5 | The spec states the real codes, headers and error schema. `docs/openapi.yaml` must equal what the app generates; this was checked by editing one word and watching the test fail. |
 | `RestaurantTimeZoneApiTest` | 5 | "In the past" follows the **restaurant's** date and time, not UTC: with the clock in Pacific/Auckland (UTC+13), a date that is still today in UTC is rejected (for both reserving and availability), and so is an earlier time on the restaurant's current day (for reserving). This was checked by planting the bug (computing "now" in UTC): 3 of the 5 tests failed. |
 | `TableLookupApiTest` | 2 | `GET /api/tables/{id}`: 200 with the table, 404 for an unknown id. The original tests only reached its 404 path; no test checked a successful lookup. |
@@ -40,7 +40,7 @@ Measured with JaCoCo 0.8.13, run from the command line so the pom gains no plugi
 mvn org.jacoco:jacoco-maven-plugin:0.8.13:prepare-agent test org.jacoco:jacoco-maven-plugin:0.8.13:report
 ```
 
-The report is written to `target/site/jacoco/index.html`.
+The report is written to `target/site/jacoco/index.html`. JaCoCo adds each run to `target/jacoco.exec`, so delete that file first or the figures mix in earlier runs. The figures below come from a clean run.
 
 | | Covered |
 | --- | --- |
@@ -53,7 +53,7 @@ Every line and branch the tests miss:
 
 | Where | What | Why it matters, or not |
 | --- | --- | --- |
-| `GlobalExceptionHandler` | Array index in a field path; the "has an invalid value" fallback; the `Integer` and `long` cases of the "whole number" message; the no-path branch of a JSON mismatch | Mostly defensive paths for inputs the current DTOs barely allow (no request has a list). The `Integer` case (text sent for `partySize`) is a realistic input, but it runs through the same line as the tested `Long` case and gives the same message. Low risk. |
+| `GlobalExceptionHandler` | Array index in a field path; the "has an invalid value" fallback; the `int` and `long` cases of the "whole number" message; the no-path branch of a JSON mismatch | Mostly defensive paths for inputs the current DTOs barely allow (no request has a list). The `int` case (text sent for the availability `partySize` query parameter) is a realistic input, but it runs through the same line as the tested `Long` and `Integer` cases and gives the same message. Low risk. |
 | `OpenApiConfig` | Creating `components` when none exist; the 5xx branch | springdoc always supplies components, and no endpoint declares a 5xx. |
 | `RestaurantApiApplication.main` | Starting the real application | Tests start Spring through the test framework instead. |
 

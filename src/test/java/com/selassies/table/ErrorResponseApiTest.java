@@ -99,7 +99,47 @@ class ErrorResponseApiTest {
                         .content(withField("partySize", "null")))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.fields.partySize").value("must not be null"));
+    }
+
+    @Test
+    void textForPartySizeReportsTheField() throws Exception {
+        mockMvc.perform(post("/api/reservations").contentType(MediaType.APPLICATION_JSON)
+                        .content(withField("partySize", "\"two\"")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
                 .andExpect(jsonPath("$.fields.partySize").value("must be a whole number"));
+    }
+
+    @Test
+    void missingPartySizeIsReportedWithEveryOtherMissingField() throws Exception {
+        mockMvc.perform(post("/api/reservations").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"tableId\":2}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.fields.partySize").value("must not be null"))
+                .andExpect(jsonPath("$.fields.date").exists())
+                .andExpect(jsonPath("$.fields.time").exists())
+                .andExpect(jsonPath("$.fields.guestName").exists())
+                .andExpect(jsonPath("$.fields.phone").exists());
+    }
+
+    @Test
+    void missingPartySizeOnUpdateIsReportedAsMissing() throws Exception {
+        mockMvc.perform(put("/api/reservations/1").contentType(MediaType.APPLICATION_JSON)
+                        .content(VALID_BODY.replace("\"partySize\":3,", "")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fields.partySize").value("must not be null"));
+    }
+
+    @Test
+    void missingSeatsIsReportedWithEveryOtherMissingField() throws Exception {
+        mockMvc.perform(post("/api/tables").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"area\":\"Garden\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.fields.seats").value("must not be null"))
+                .andExpect(jsonPath("$.fields.label").exists());
     }
 
     @Test
