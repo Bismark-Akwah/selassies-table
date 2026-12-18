@@ -29,12 +29,12 @@ public class OpenApiConfig {
 
                                 Make new bookings with `POST /api/tables/{tableId}/reservations` and an \
                                 `Idempotency-Key` header: sending the same request again never creates a second \
-                                reservation. Every error response has the `ApiError` shape with a stable `code`."""))
+                                reservation. Every error the API raises has the `ApiError` shape with a stable `code`."""))
                 // A relative server URL keeps the published spec the same wherever the API runs.
                 .servers(List.of(new Server().url("/")));
     }
 
-    // Every error the API returns uses ApiError (see GlobalExceptionHandler), so every 4xx/5xx response in
+    // Every error GlobalExceptionHandler produces uses ApiError, so every 4xx/5xx response documented in
     // the spec points to it. Declaring this once keeps the spec and the handler from drifting apart.
     @Bean
     public OpenApiCustomizer errorResponsesUseApiError() {

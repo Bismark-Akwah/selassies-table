@@ -41,7 +41,8 @@ public class TableController {
     @ApiResponse(responseCode = "201", description = "Table created",
             headers = @Header(name = "Location", description = "URI of the new table",
                     schema = @Schema(type = "string", format = "uri")))
-    @ApiResponse(responseCode = "400", description = "Invalid input; `fields` says which (`VALIDATION_FAILED`, `MALFORMED_REQUEST`)")
+    @ApiResponse(responseCode = "400", description = "Invalid input, with `fields` saying which (`VALIDATION_FAILED`), "
+            + "or a body that is not valid JSON (`MALFORMED_REQUEST`)")
     @PostMapping
     public ResponseEntity<TableResponse> create(@Valid @RequestBody TableRequest request) {
         TableResponse created = service.create(request);
@@ -52,7 +53,8 @@ public class TableController {
 
     @Operation(operationId = "updateTable", summary = "Change a table")
     @ApiResponse(responseCode = "200", description = "The updated table")
-    @ApiResponse(responseCode = "400", description = "Invalid input; `fields` says which (`VALIDATION_FAILED`, `MALFORMED_REQUEST`)")
+    @ApiResponse(responseCode = "400", description = "Invalid input, with `fields` saying which (`VALIDATION_FAILED`), "
+            + "or a body that is not valid JSON (`MALFORMED_REQUEST`)")
     @ApiResponse(responseCode = "404", description = "No such table (`NOT_FOUND`)")
     @PutMapping("/{id}")
     public TableResponse update(@PathVariable Long id, @Valid @RequestBody TableRequest request) {

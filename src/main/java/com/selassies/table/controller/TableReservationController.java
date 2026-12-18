@@ -45,21 +45,23 @@ public class TableReservationController {
                     - Same key and same request as an earlier successful call: the original `201` response is \
                     returned again with header `Idempotent-Replayed: true`; no second reservation is created. This \
                     holds even if the reservation was cancelled since.
-                    - Same key with a different request (another table, date, time, party or guest): `422` \
+                    - Same key with a different request (another table, date, time, party size, guest name or phone): `422` \
                     `IDEMPOTENCY_KEY_REUSED`. Use a new key for a new booking.
                     - A call that failed (400, 404, 409, 422) is not remembered, so retrying it with the same key \
                     is evaluated afresh.
-                    - Simultaneous calls with the same key are handled one after another: one creates, the others replay.
+                    - Simultaneous calls with the same key are handled one after another: if the first succeeds, the others replay it.
 
-                    Checks run in this order: key, table exists, party fits, not in the past, slot free.""")
+                    After the header and body are validated, checks run in this order: key, table exists, party fits, not in \
+                    the past, slot free.""")
     @ApiResponse(responseCode = "201", description = "Reservation created, or an earlier identical call replayed",
             headers = {
                     @Header(name = "Location", description = "URI of the reservation, under /api/reservations",
                             schema = @Schema(type = "string", format = "uri")),
                     @Header(name = IDEMPOTENT_REPLAYED, description = "Present and `true` when this is the replayed "
                             + "result of an earlier call with the same key", schema = @Schema(type = "boolean"))})
-    @ApiResponse(responseCode = "400", description = "Invalid input; `fields` says which. Includes a missing or "
-            + "non-UUID `Idempotency-Key` and a date or time already past (`VALIDATION_FAILED`, `MALFORMED_REQUEST`)")
+    @ApiResponse(responseCode = "400", description = "Invalid input, with `fields` saying which, including a missing "
+            + "or non-UUID `Idempotency-Key` and a date or time already past (`VALIDATION_FAILED`); or a body that "
+            + "is not valid JSON (`MALFORMED_REQUEST`)")
     @ApiResponse(responseCode = "404", description = "The table does not exist (`NOT_FOUND`)")
     @ApiResponse(responseCode = "409", description = "Another confirmed reservation holds this table, date and time (`SLOT_UNAVAILABLE`)")
     @ApiResponse(responseCode = "422", description = "The key was already used for a different request "

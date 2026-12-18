@@ -33,7 +33,7 @@ draft *The Idempotency-Key HTTP Header Field* (draft-ietf-httpapi-idempotency-ke
 | The server receives… | It answers | Why |
 | --- | --- | --- |
 | A new key | Runs the booking normally | |
-| A known key with the **same** request | **201** with the stored original body and `Location`, plus `Idempotent-Replayed: true`. Nothing new is created. | The client is told what really happened the first time. |
+| A known key with the **same** request | **201** with the stored original body, a `Location` for the same reservation, and `Idempotent-Replayed: true`. Nothing new is created. | The client is told what really happened the first time. |
 | A known key with a **different** request | **422** `IDEMPOTENCY_KEY_REUSED` | Replaying would answer a question the client didn't ask, and booking would break the key's promise. The draft names 422 for this. |
 | No key, or a key that isn't a UUID | **400** | The draft names 400 for a missing key. UUIDs make accidental collisions between apps practically impossible. |
 
@@ -71,13 +71,18 @@ its own booking), so the OpenAPI spec labels it "not retry-safe" and points new 
 The slot rule ("at most one confirmed reservation per table, date and exact start time") is a
 **check-then-act**: is the slot free? Then save. Two requests can both pass the check before either saves.
 
-This was measured, not assumed. With the check in place but no lock, **36 of 40** rounds of the concurrency
-test produced a double booking, in the worst round **17 reservations for one slot**. With the lock, all
-rounds pass.
+This was measured, not assumed. With the check in place but no lock, the two races on the existing endpoints (2 scenarios × 20 rounds,
+measured before the reserve endpoint existed) produced a double booking in **36 of 40** rounds, in the worst
+round **17 reservations for one slot**. With the lock, every round of all four races now in the suite passes.
 
 All writes to reservations (legacy create, update and cancel, and the new reserve) run inside one
 `ReentrantLock` in `ReservationService`, so "check, then save the reservation, its history event and its
-idempotency record" is one indivisible step.
+idempotency record" is one step that no other write can interleave with.
+
+That is isolation, not rollback. There is no transaction: if a save in the middle of that step threw, the
+earlier saves would stay. With in-memory maps that is limited to JVM-level failures such as running out of
+memory, and even then the result is not a duplicate: a reservation saved without its key record makes a retry
+answer 409 instead of replaying. With a database, all three saves would be one transaction.
 
 | Alternative | Why not |
 | --- | --- |
@@ -86,8 +91,9 @@ idempotency record" is one indivisible step.
 | A lock per slot | An update moves a reservation between two slots, so it would need two locks in a fixed order to avoid deadlock. A restaurant's booking volume doesn't need that throughput. |
 | `putIfAbsent` on a slot index | A second structure that update, cancel and the key records would all have to keep in step. One lock is simpler and obviously correct. |
 
-Reads (`GET`, list, history, availability) take no lock. The maps are thread-safe and `Reservation` is
-immutable, so a reader always sees a whole object.
+Reads (`GET`, list, history, availability) take no lock. The stores are thread-safe and `Reservation` is
+immutable, so a reader always sees a whole object. A reader can briefly see a new reservation a moment
+before its history event is appended.
 
 **The limit:** the lock lives in one JVM. Two running instances would not coordinate. With a database the
 guarantee would move into the database: a unique index on `(table_id, date, time)` for confirmed
@@ -100,7 +106,7 @@ the lock; anything that doesn't write, or doesn't need the lock, lives in its ow
 
 | Class | Job | Holds the lock? |
 | --- | --- | --- |
-| `ReservationService` | Every reservation write (create, update, reserve, cancel) and its history and key records, plus reads by id and history | **Owns it** |
+| `ReservationService` | Every reservation write (create, update, reserve, cancel) and its history and key records, plus list, read by id, and history | **Owns it** |
 | `BookingRules` | The rules a booking must meet: the one definition of a free slot, and "not in the past". Checks only, no writes | No. Called *inside* the lock by `ReservationService`, outside it by availability |
 | `AvailabilityService` | The read-only availability query | No: it is advice; `reserve` checks again under the lock |
 | `mapper.ReservationMapper`, `mapper.TableMapper` | Turn internal objects into response objects, so entities never reach a controller | No: pure functions |
@@ -124,14 +130,14 @@ Each code means one thing, so the app can branch on it without reading the messa
 | Code | Used for | Reasoning |
 | --- | --- | --- |
 | **201** + `Location` | A reservation was created, or an identical earlier call is replayed | `Location` points at `/api/reservations/{id}`, the one place every reservation lives, whichever endpoint made it. A replay repeats the original 201 rather than a 200, so a retrying client sees exactly what it would have seen. |
-| **400** | Input that is wrong in itself: missing or badly formatted fields, missing or non-UUID key, malformed JSON, a date or time already past | The client can fix it by changing a field, and `fields` names the field. "In the past" is reported per field (`date` or `time`) like Bean Validation errors. |
-| **404** | The table in the URI doesn't exist; a reservation doesn't exist or was cancelled | A cancelled reservation answers 404 on the existing endpoints, exactly as before cancellation stopped erasing it. |
+| **400** | Input that is wrong in itself: missing or badly formatted fields, missing or non-UUID key, malformed JSON, a date or time already past | The client can fix it by changing the request. `fields` names the field, except for `MALFORMED_REQUEST` (the body isn't valid JSON at all). "In the past" is reported per field (`date` or `time`) like Bean Validation errors. |
+| **404** | The table (in the URI or the body) doesn't exist; a reservation doesn't exist or was cancelled | A cancelled reservation answers 404 on the existing endpoints, exactly as before cancellation stopped erasing it. |
 | **409** | `SLOT_UNAVAILABLE`: another confirmed reservation holds the table at that date and time | The request is valid but conflicts with the current state. This is the "table is taken" signal the business asked for, on **every** write path. |
 | **422** | `PARTY_TOO_LARGE`, `IDEMPOTENCY_KEY_REUSED` | Well-formed, but can't be honoured as asked. Kept apart from 409 so that 409 only ever means "slot taken". A party of 8 at a 4-seat table would stay impossible even if the table were free. |
 
-Every error has one shape, `ApiError`, with a stable `code`. The human-readable `message` can change wording;
-`code` does not. 405 and 415 keep Spring's default handling on purpose: a catch-all handler would turn them
-into 500s.
+Every error the API itself raises has one shape, `ApiError`, with a stable `code`. The human-readable `message` can change wording;
+`code` does not. Errors from Spring itself (405, 415, a 404 for a path that doesn't exist, an unexpected 500)
+keep Spring's default body on purpose: a catch-all handler would turn them into 500s.
 
 ---
 
@@ -170,7 +176,7 @@ request. The 13 original tests run unmodified and pass. Only these edge cases ch
 
 Deliberately **not** applied to the legacy endpoints: the capacity check (422) and the past-date check (400).
 Adding them would change answers the current app relies on. The original tests also book for 2026-12-24, so a
-past-date check there would make them fail from 25 December onwards. The new endpoint is where the stricter
+past-date check there would make them fail from 19:30 on 24 December onwards. The new endpoint is where the stricter
 rules live.
 
 ---
@@ -188,11 +194,11 @@ The design already gives a waitlist the hooks it needs, whatever those answers a
 | Hook | How a waitlist would use it |
 | --- | --- |
 | `TableSlot` is a value of its own | A waitlist entry queues for a slot (or for a date, time and party size), using the same definition of "slot". |
-| `cancel()` is the **only** code path that frees a slot | The single place to check "is anyone waiting for this slot?", inside the same lock, so a freed slot can't be booked and promised at the same moment. |
+| Only `cancel()` and `update()` free a slot, both in `ReservationService` under the lock | The two places to check "is anyone waiting for this slot?", inside the same lock, so a freed slot can't be booked and promised at the same moment. |
 | One definition of "free" (`BookingRules.isSlotFree`) | Shared by booking, availability and any future promotion logic. |
 | 409 has a stable `code` | The app can react to `SLOT_UNAVAILABLE` by offering "join the waitlist". The error body could later carry a link to do so. |
-| Open enums for status and event type | Room for new event types such as `WAITLIST_JOINED` and `PROMOTED`, so promotions appear in history and disputes stay reconstructable. |
-| The idempotency mechanism | Reusable as-is for `POST` waitlist entries, which face the same retry problem. |
+| Enums for status and event type | They can gain values, such as new event types such as `WAITLIST_JOINED` and `PROMOTED`, so promotions appear in history and disputes stay reconstructable. |
+| The idempotency mechanism | The same pattern serves `POST` waitlist entries, which face the same retry problem. `IdempotencyRecord` is typed to reservations today, so it would be generalised, not redesigned. |
 
 A likely shape is a separate resource, for example `POST /api/waitlist-entries`. Nothing in the reservation
 endpoints would have to change.
@@ -227,7 +233,8 @@ slot, smallest suitable table first.
 
 It is not cosmetic: without it the app can only guess a table and learn from a 409 that it was wrong, which is
 the exact "say clearly when a table is taken" frustration the business described, met *before* the diner
-commits. Ordering by size stops a couple from being offered the six-seater that a larger party will need later.
+commits. Ordering by size offers a couple the two-seater first and the six-seater last, keeping it for the larger party
+that will need it.
 
 It uses the **same** `BookingRules.isSlotFree` check as booking, so the two can't disagree, and a test books every table it
 offers to prove that (`everyTableItOffersCanActuallyBeReserved`).

@@ -33,7 +33,7 @@ mvn test -Dtest=OpenApiContractTest -Dopenapi.update=true
 | [docs/API-DESIGN.md](docs/API-DESIGN.md) | The API design note: resources, endpoints, order of checks, what a repeated request does |
 | [docs/DESIGN-RATIONALE.md](docs/DESIGN-RATIONALE.md) | Why: retry safety, concurrency, status codes, history, the coming waitlist, decisions and limitations |
 | [docs/TEST-NOTES.md](docs/TEST-NOTES.md) | What is tested, measured coverage, and what the tests do not prove |
-| [docs/openapi.yaml](docs/openapi.yaml) | The OpenAPI 3.1 spec, including every error response |
+| [docs/openapi.yaml](docs/openapi.yaml) | The OpenAPI 3.1 spec, including every error response the API raises |
 
 ## Endpoints
 
@@ -62,8 +62,8 @@ Existing, with the same URIs and behaviour for every normal request:
 
 What changed for the existing endpoints, and why, is listed in
 [docs/DESIGN-RATIONALE.md, section 5](docs/DESIGN-RATIONALE.md#5-existing-endpoints). In short: a booking for a
-table and time that is already taken now gets **409** on every write path, and every error uses one `ApiError`
-shape with a stable `code`.
+table and time that is already taken now gets **409** on every write path, and every error the API raises uses one
+`ApiError` shape with a stable `code`.
 
 ### Example: reserve a table
 

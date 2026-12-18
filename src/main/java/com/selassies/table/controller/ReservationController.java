@@ -55,7 +55,8 @@ public class ReservationController {
     @ApiResponse(responseCode = "201", description = "Reservation created",
             headers = @Header(name = "Location", description = "URI of the new reservation",
                     schema = @Schema(type = "string", format = "uri")))
-    @ApiResponse(responseCode = "400", description = "Invalid input; `fields` says which (`VALIDATION_FAILED`, `MALFORMED_REQUEST`)")
+    @ApiResponse(responseCode = "400", description = "Invalid input, with `fields` saying which (`VALIDATION_FAILED`), "
+            + "or a body that is not valid JSON (`MALFORMED_REQUEST`)")
     @ApiResponse(responseCode = "404", description = "The table does not exist (`NOT_FOUND`)")
     @ApiResponse(responseCode = "409", description = "Another confirmed reservation holds this table, date and time (`SLOT_UNAVAILABLE`)")
     @PostMapping
@@ -69,7 +70,8 @@ public class ReservationController {
     @Operation(operationId = "updateReservation", summary = "Change a reservation",
             description = "Replaces the reservation's details. The previous details are kept in its history.")
     @ApiResponse(responseCode = "200", description = "The updated reservation")
-    @ApiResponse(responseCode = "400", description = "Invalid input; `fields` says which (`VALIDATION_FAILED`, `MALFORMED_REQUEST`)")
+    @ApiResponse(responseCode = "400", description = "Invalid input, with `fields` saying which (`VALIDATION_FAILED`), "
+            + "or a body that is not valid JSON (`MALFORMED_REQUEST`)")
     @ApiResponse(responseCode = "404", description = "No such reservation (or it was cancelled), or no such table (`NOT_FOUND`)")
     @ApiResponse(responseCode = "409", description = "Another confirmed reservation holds the new table, date and time (`SLOT_UNAVAILABLE`)")
     @PutMapping("/{id}")

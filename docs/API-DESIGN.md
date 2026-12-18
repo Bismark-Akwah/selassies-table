@@ -32,11 +32,11 @@ A **slot** is the exact `(tableId, date, start time)`. At most one `CONFIRMED` r
 
 - Response: the existing `ReservationResponse`, so the booking app reads it like any other reservation.
 
-The checks run in this order, inside one critical section:
+The checks run in this order. Check 1 happens before the service is called; checks 2–8 run inside one critical section:
 
 | # | Check | Outcome |
 | --- | --- | --- |
-| 1 | Header missing or not a UUID; body invalid; JSON malformed | **400**, with field-level detail |
+| 1 | Header missing or not a UUID; body invalid; JSON malformed | **400**, with field-level detail (except malformed JSON: `MALFORMED_REQUEST`, no fields) |
 | 2 | Key seen before with the same request | **201 replay** (see below) |
 | 3 | Key seen before with a different request | **422** `IDEMPOTENCY_KEY_REUSED` |
 | 4 | Table does not exist | **404** |
@@ -74,7 +74,7 @@ All ten existing endpoints stay at the same URIs and answer every normal request
 
 ## Error shape
 
-The existing `ApiError` stays, with one added field, `code`, a stable machine-readable reason present on every error:
+The existing `ApiError` JSON shape stays (the record moved to the `dto` package), with one added field, `code`, a stable machine-readable reason present on every error the API's handler produces:
 
 ```json
 { "timestamp": "2026-12-17T10:15:30Z", "status": 409, "error": "Conflict",
