@@ -15,7 +15,7 @@ Needs JDK 21 and Maven.
 
 ```bash
 mvn spring-boot:run      # starts the API on http://localhost:8080
-mvn test                 # runs all 153 tests, including the 13 original ones
+mvn test                 # runs all 161 tests, including the 13 original ones
 ```
 
 The API description is at `http://localhost:8080/swagger-ui.html`. The same spec is committed as
