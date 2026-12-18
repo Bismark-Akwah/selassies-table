@@ -160,6 +160,13 @@ class ReserveTableApiTest {
     }
 
     @Test
+    void errorsAreTimestampedByTheApplicationClock() throws Exception {
+        reserve(99, newKey(), BODY)
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.timestamp").value(FixedClockConfig.NOW.toString()));
+    }
+
+    @Test
     void aPartyTooLargeForTheTableIsRejected() throws Exception {
         reserve(1, newKey(), body("2026-12-24", "19:30", 3))
                 .andExpect(status().isUnprocessableContent())
