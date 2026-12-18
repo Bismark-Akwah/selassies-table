@@ -87,7 +87,7 @@ public class ReservationService {
             Optional<IdempotencyRecord> previous = idempotencyRecords.findByKey(idempotencyKey);
             if (previous.isPresent()) {
                 if (!previous.get().matches(tableId, request)) {
-                    throw new IdempotencyKeyReusedException(idempotencyKey);
+                    throw new IdempotencyKeyReusedException();
                 }
                 return new ReservationOutcome(previous.get().response(), true);
             }
