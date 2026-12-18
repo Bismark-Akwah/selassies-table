@@ -22,7 +22,8 @@ public class ReservationHistoryRepository {
         return stored;
     }
 
-    // Sorted by sequence, not list position: two appends can race between numbering and adding.
+    // Appends only happen under ReservationService's write lock, so numbers are added in order and a reader
+    // never sees a gap. Sorting by sequence keeps the order correct even if a future writer appends outside it.
     public List<ReservationEvent> findByReservationId(Long reservationId) {
         return events.stream()
                 .filter(e -> e.reservationId().equals(reservationId))

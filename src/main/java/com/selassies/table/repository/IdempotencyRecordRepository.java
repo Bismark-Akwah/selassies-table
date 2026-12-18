@@ -8,7 +8,8 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
-// Records are kept for the life of the process (no expiry yet).
+// Records are kept for the life of the process, so the map only grows. In production they would live in the
+// database and be deleted after a retry window (for example 24 hours), which bounds their number.
 @Repository
 public class IdempotencyRecordRepository {
 
