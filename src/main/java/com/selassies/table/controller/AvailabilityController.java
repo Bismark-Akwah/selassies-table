@@ -1,7 +1,7 @@
 package com.selassies.table.controller;
 
 import com.selassies.table.dto.TableResponse;
-import com.selassies.table.service.ReservationService;
+import com.selassies.table.service.AvailabilityService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -22,9 +22,9 @@ import java.util.List;
 @RequestMapping("/api/availability")
 public class AvailabilityController {
 
-    private final ReservationService service;
+    private final AvailabilityService service;
 
-    public AvailabilityController(ReservationService service) { this.service = service; }
+    public AvailabilityController(AvailabilityService service) { this.service = service; }
 
     @Operation(operationId = "listAvailableTables", summary = "Tables free for a party at a date and time",
             description = "Tables that seat the party and have no confirmed reservation at that date and exact "
